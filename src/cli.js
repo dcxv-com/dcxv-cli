@@ -2,7 +2,7 @@
 // `stdout`/`stderr` sinks and the injected `config`/`makeClient`, so every command
 // is unit-testable with a fake client and captured output.
 import { parseArgs } from 'node:util'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { DcxvError } from './client.js'
@@ -535,7 +535,9 @@ async function handleGet(client, positionals, flags, io) {
       if (!productId?.k8sKubeconfig) throw new DcxvError(`No kubeconfig available for ${id} (not a ready k8s cluster).`)
       const outfile = positionals[3]
       if (outfile) {
-        writeFileSync(outfile, productId.k8sKubeconfig)
+        // a cluster-admin credential: owner only, also when the file already existed (mode applies on create)
+        writeFileSync(outfile, productId.k8sKubeconfig, { mode: 0o600 })
+        chmodSync(outfile, 0o600)
         io.out(color.green(`Kubeconfig written to ${outfile}`))
       } else if (flags.json) {
         // Previously ignored --json entirely and always wrote the raw YAML - harmless for

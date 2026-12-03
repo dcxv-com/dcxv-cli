@@ -362,6 +362,29 @@ describe('set <id> web-parity mutations', () => {
     const noK8s = harness({ data: { productId: { id: 1, k8sKubeconfig: null } } })
     expect(await exec(noK8s, 'get', '1', 'kubeconfig')).toBe(1)
   })
+  test('kubeconfig file is 0600, new and pre-existing (umask 022 / 0644), and no file when there is no cluster', async () => {
+    const { mkdtempSync, statSync, writeFileSync, chmodSync, existsSync, readFileSync, rmSync } = await import('node:fs')
+    const dir = mkdtempSync(`${process.env.TMPDIR || '/tmp'}/dcxv-kc-`)
+    const prev = process.umask(0o022)
+    try {
+      const h = harness({ data: { productId: { id: 1, k8sKubeconfig: 'apiVersion: v1' } } })
+      const fresh = `${dir}/new.yaml`
+      expect(await exec(h, 'get', '1', 'kubeconfig', fresh)).toBe(0)
+      expect(statSync(fresh).mode & 0o777).toBe(0o600)
+      expect(readFileSync(fresh, 'utf8')).toBe('apiVersion: v1')
+
+      const old = `${dir}/old.yaml`
+      writeFileSync(old, 'stale'); chmodSync(old, 0o644)
+      await exec(h, 'get', '1', 'kubeconfig', old)
+      expect(statSync(old).mode & 0o077).toBe(0)
+      expect(readFileSync(old, 'utf8')).toBe('apiVersion: v1')
+
+      const none = `${dir}/none.yaml`
+      const noK8s = harness({ data: { productId: { id: 1, k8sKubeconfig: null } } })
+      expect(await exec(noK8s, 'get', '1', 'kubeconfig', none)).toBe(1)
+      expect(existsSync(none)).toBe(false)
+    } finally { process.umask(prev); rmSync(dir, { recursive: true }) }
+  })
 })
 
 describe('power control', () => {

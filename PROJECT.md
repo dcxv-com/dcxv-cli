@@ -21,6 +21,7 @@ Rules: never print success for something that may not have happened; a failure s
 
 ## API gotchas
 
+- `get <id> kubeconfig <file>` writes the cluster-admin credential `0600` (`mode` on create + `chmodSync`, so a pre-existing 0644 file is tightened too); test in `cli.test.js`. Known, left: `mcp.js` `get_order` returns the kubeconfig in read mode (M3, a decision), `scripts/install.sh` checksum is best-effort by design (the published copy lives in dcxv-www `static/cli/`).
 - `null` payload = action did not happen (prod masks resolver errors as `null`; auth failure and locked product look the same): treat as error.
 - An unknown field nulls the whole response: keep `queries.js` in sync with the schema.
 - Input argument is `inp:`, not `input:` (mismatch -> empty 200).
