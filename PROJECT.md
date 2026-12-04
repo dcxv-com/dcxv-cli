@@ -30,7 +30,7 @@ Rules: never print success for something that may not have happened; a failure s
 
 ## Tests
 
-`bun test`. `schema-sync.test.js` checks every `queries.js` export against `../api-my` SDL (skips without it); a new query must also be mapped in `NAME_BY_QUERY` of `cli.test.js` / `mcp.test.js`. `release-sync.test.js` keeps versions, `build.sh` / install.sh targets, README platforms, `--help` and the 3 shell completions in agreement.
+`bun test`. `ws-node.test.js` spawns `node` on `fixtures/ws-node.mjs` (needs `node` on PATH): the console frames through the npm `ws` the published cli uses, since Bun swaps `ws` for its built-in; it also holds `ws` at >= 8.23.0 (pong flood fix). `schema-sync.test.js` checks every `queries.js` export against `../api-my` SDL (skips without it); a new query must also be mapped in `NAME_BY_QUERY` of `cli.test.js` / `mcp.test.js`. `release-sync.test.js` keeps versions, `build.sh` / install.sh targets, README platforms, `--help` and the 3 shell completions in agreement.
 
 ## Build / release
 
