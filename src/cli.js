@@ -104,12 +104,13 @@ Usage:
   dcxv version                                 Print the CLI version
   dcxv mcp [--allow-write] [--allow-billing]   Run a local MCP server over stdio for an
                                                 MCP-aware agent, reusing this session's
-                                                login. Read-only by default; --allow-write
-                                                adds reversible actions (power/rename/
-                                                lock); --allow-billing (+ env var
-                                                DCXV_MCP_ALLOW_BILLING=1) adds actions that
-                                                charge the account. rm/pay/account set or
-                                                export/sub login/watch are never exposed.
+                                                login. Lists every tool, runs only reads by
+                                                default; --allow-write enables reversible
+                                                actions (power/rename/lock); --allow-billing
+                                                (+ env var DCXV_MCP_ALLOW_BILLING=1) enables
+                                                actions that charge the account. rm/pay/
+                                                account set or export/sub login/watch are
+                                                never exposed.
 
 Global flags:
   --json         Machine-readable JSON output

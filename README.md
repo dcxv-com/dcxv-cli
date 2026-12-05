@@ -300,8 +300,16 @@ dcxv order --spec @order.json --yes
 
 `dcxv mcp` runs a local [Model Context Protocol](https://modelcontextprotocol.io) server over
 stdio, so an MCP-aware agent (Claude Code, Claude Desktop, etc.) can use this same
-already-authenticated session — there is no hosted DCXV MCP endpoint and no separate login;
-whatever `dcxv login` already saved is what the server uses.
+already-authenticated session — no separate login; whatever `dcxv login` already saved is
+what the server uses.
+
+**Hosted alternative.** DCXV also runs a remote MCP server at `https://dcxv.com/api/mcp`
+(streamable HTTP), for clients that connect by URL instead of starting a local process
+(Claude and ChatGPT connectors). It signs in with OAuth 2.1 (dynamic client registration,
+PKCE) or an API key as a bearer token; at consent you choose the scopes `read`, `write`
+and `billing` and a monthly spend limit for orders (default 100 EUR). Its tool set is its
+own (for example `power_server`, `reinstall_server`, `set_ptr`, `order_cloud_server`), not
+the one listed below.
 
 Add it to your client's MCP config (Claude Code: `.mcp.json`; Claude Desktop:
 `claude_desktop_config.json`):
@@ -317,16 +325,19 @@ Add it to your client's MCP config (Claude Code: `.mcp.json`; Claude Desktop:
 }
 ```
 
-**Tool tiers, gated by flag:**
+**Tool tiers.** `tools/list` always names every tool below, so an agent sees the whole surface;
+a write or billing tool called while the server runs without its opt-in answers "<tool> is disabled ... Nothing was
+sent." and makes no request. Each tool carries MCP annotations (`readOnlyHint`,
+`destructiveHint`, `idempotentHint`, `openWorldHint`, `title`).
 
-| Tier | Flag | Tools |
+| Tier | Callable with | Tools |
 |---|---|---|
 | Public | (none) | `search_products`, `get_product`, `list_locations` — no login required |
 | Read-only | (none, once logged in) | `whoami`, `get_account`, `balance`, `list_orders`, `get_order`, `list_os`, `list_clusters`, `list_transactions` |
-| Write | `--allow-write` | `set_power`, `rename_order`, `lock_order`, `unlock_order` — reversible, never charges the account |
+| Write | `--allow-write` | `set_power`, `rename_order`, `lock_order`, `unlock_order` — reversible, never charges the account (`lock_order` powers the server off, `unlock_order` back on) |
 | Billing | `--allow-write --allow-billing` + `DCXV_MCP_ALLOW_BILLING=1` | `create_order` (price-check only unless `confirm: true`), `renew_order` |
 
-`rm`, `pay`, `account set`/`export`, `sub login` and `watch` are **never** exposed as MCP
+`rm`, `pay`, `account set`/`export`, `sub login` and `watch` are **never** defined as MCP
 tools, at any flag combination — the same destructive/irreversible/streaming set this CLI
 already treats carefully everywhere else. The billing tier needs both a flag and an
 environment variable on purpose: a tool result can echo back free text you or a colleague
@@ -338,8 +349,8 @@ charges your account.
 (`package.json`'s `mcpName`, matching `server.json` at the repo root — the manifest the
 [MCP registry](https://github.com/modelcontextprotocol/registry) publisher CLI reads).
 `https://dcxv.com/.well-known/mcp/server-card.json` serves the same description live: an
-npm-distributed, stdio-only server with no hosted endpoint — there is deliberately no
-`remotes` entry anywhere in that description, because none exists.
+npm-distributed, stdio-only server: these manifests describe this package only and carry no
+`remotes` entry; the hosted `https://dcxv.com/api/mcp` above is a separate server.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}

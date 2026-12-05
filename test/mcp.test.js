@@ -50,8 +50,14 @@ async function callMcp(deps, flags, requests) {
 }
 
 let realFetch
+const realBillingEnv = process.env.DCXV_MCP_ALLOW_BILLING
 beforeEach(() => { realFetch = globalThis.fetch })
-afterEach(() => { globalThis.fetch = realFetch })
+// a failed assertion must not leak the billing opt-in into the next test
+afterEach(() => {
+  globalThis.fetch = realFetch
+  if (realBillingEnv === undefined) delete process.env.DCXV_MCP_ALLOW_BILLING
+  else process.env.DCXV_MCP_ALLOW_BILLING = realBillingEnv
+})
 
 describe('dcxv mcp — protocol basics', () => {
   test('initialize declares only the tools capability', async () => {
@@ -102,50 +108,169 @@ describe('dcxv mcp — protocol basics', () => {
   })
 })
 
+// Frozen literal, not derived from mcp.js: a tool added, removed or renamed must show up here.
+const ALL_NAMES = [
+  'search_products', 'get_product', 'list_locations',
+  'whoami', 'get_account', 'balance', 'list_orders', 'get_order', 'list_os', 'list_clusters', 'list_transactions',
+  'set_power', 'rename_order', 'lock_order', 'unlock_order',
+  'create_order', 'renew_order',
+]
+const WRITE_NAMES = ['set_power', 'rename_order', 'lock_order', 'unlock_order']
+const BILLING_NAMES = ['create_order', 'renew_order']
+const VALID_ARGS = {
+  set_power: { id: '1', action: 'reboot' }, rename_order: { id: '1', hostname: 'web-1' },
+  lock_order: { id: '1' }, unlock_order: { id: '1' }, renew_order: { id: '1' },
+  create_order: { cluster: '16', vcpu: '4', ram: '8', disk: '80', ip: '1', os: 'Ubuntu', confirm: true },
+}
+const listTools = async (flags = {}) => {
+  const { deps } = harness()
+  const [res] = await callMcp(deps, flags, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }])
+  return res.result.tools
+}
+// A call that must be refused locally: no GraphQL op, no client built, no fetch.
+const expectRefused = async (name, flags, token = 't') => {
+  let fetched = 0
+  globalThis.fetch = async () => { fetched++; throw new Error('test: fetch must not be called') }
+  const { deps, calls, clientArgs } = harness({ token, data: { productSet: { id: 1 }, productOrder: { id: 1 } } })
+  const [res] = await callMcp(deps, flags, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: VALID_ARGS[name] } }])
+  expect(res.result.isError).toBe(true)
+  expect(res.result.content[0].text).toContain(`${name} is disabled`)
+  expect(res.result.content[0].text).toContain('Nothing was sent.')
+  expect(calls).toEqual([])
+  expect(clientArgs).toEqual([])
+  expect(fetched).toBe(0)
+  return res.result.content[0].text
+}
+
 describe('dcxv mcp — tool tiers', () => {
-  test('default tools/list has only public + read-only tools', async () => {
-    const { deps } = harness()
-    const [res] = await callMcp(deps, {}, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }])
-    const names = res.result.tools.map((t) => t.name)
-    expect(names).toContain('search_products')
-    expect(names).toContain('whoami')
-    expect(names).not.toContain('set_power')
-    expect(names).not.toContain('create_order')
+  test('tools/list names every tier, the same set in every mode', async () => {
+    const modes = [{}, { allowWrite: true }, { allowWrite: true, allowBilling: true }]
+    for (const flags of modes) {
+      for (const env of [undefined, '1']) {
+        if (env) process.env.DCXV_MCP_ALLOW_BILLING = env
+        else delete process.env.DCXV_MCP_ALLOW_BILLING
+        expect((await listTools(flags)).map((t) => t.name)).toEqual(ALL_NAMES)
+      }
+    }
   })
 
-  test('--allow-write adds the write tier, not billing', async () => {
-    const { deps } = harness()
-    const [res] = await callMcp(deps, { allowWrite: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }])
-    const names = res.result.tools.map((t) => t.name)
-    expect(names).toContain('set_power')
-    expect(names).not.toContain('create_order')
-  })
-
-  test('--allow-billing WITHOUT the env var does not add billing tools', async () => {
-    delete process.env.DCXV_MCP_ALLOW_BILLING
-    const { deps } = harness()
-    const [res] = await callMcp(deps, { allowWrite: true, allowBilling: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }])
-    expect(res.result.tools.map((t) => t.name)).not.toContain('create_order')
-  })
-
-  test('--allow-billing WITH the env var adds billing tools', async () => {
+  test('tools/list output is identical with and without the opt-ins (descriptions, schemas, annotations)', async () => {
+    const plain = await listTools({})
     process.env.DCXV_MCP_ALLOW_BILLING = '1'
-    const { deps } = harness()
-    const [res] = await callMcp(deps, { allowWrite: true, allowBilling: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }])
-    expect(res.result.tools.map((t) => t.name)).toContain('create_order')
-    expect(res.result.tools.map((t) => t.name)).toContain('renew_order')
-    delete process.env.DCXV_MCP_ALLOW_BILLING
+    expect(await listTools({ allowWrite: true, allowBilling: true })).toEqual(plain)
+  })
+
+  test('without --allow-write every write tool is refused before any request', async () => {
+    for (const name of WRITE_NAMES) {
+      const text = await expectRefused(name, {})
+      expect(text).toContain('dcxv mcp --allow-write')
+    }
+  })
+
+  test('the refusal comes first: also without login, and also for arguments that would fail validation', async () => {
+    await expectRefused('set_power', {}, '')
+    globalThis.fetch = async () => { throw new Error('test: fetch must not be called') }
+    const { deps, calls } = harness()
+    const [res] = await callMcp(deps, {}, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'set_power', arguments: { id: '--url=https://x', action: 'nope' } } }])
+    expect(res.result.content[0].text).toContain('set_power is disabled')
+    expect(calls).toEqual([])
+  })
+
+  test('billing tools are refused unless --allow-write, --allow-billing AND DCXV_MCP_ALLOW_BILLING=1 are all set', async () => {
+    const partial = [
+      [{}, '1'], [{ allowWrite: true }, '1'], [{ allowBilling: true }, '1'],
+      [{ allowWrite: true, allowBilling: true }, undefined], [{ allowWrite: true, allowBilling: true }, '0'], [{ allowWrite: true, allowBilling: true }, 'true'],
+    ]
+    for (const [flags, env] of partial) {
+      if (env === undefined) delete process.env.DCXV_MCP_ALLOW_BILLING
+      else process.env.DCXV_MCP_ALLOW_BILLING = env
+      for (const name of BILLING_NAMES) expect(await expectRefused(name, flags)).toContain('DCXV_MCP_ALLOW_BILLING=1')
+    }
+  })
+
+  test('--allow-write enables the write tier only: write tools reach productSet, billing stays refused', async () => {
+    for (const name of WRITE_NAMES) {
+      const { deps, calls } = harness({ data: { productSet: { id: 1, err: null } } })
+      const [res] = await callMcp(deps, { allowWrite: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: VALID_ARGS[name] } }])
+      expect(res.result.isError).toBeUndefined()
+      expect(calls.map((c) => c.name)).toEqual(['productSet'])
+    }
+    for (const name of BILLING_NAMES) await expectRefused(name, { allowWrite: true })
+  })
+
+  test('with the opt-ins a write tool still needs login, and says so without a request', async () => {
+    const { deps, calls } = harness({ token: '' })
+    const [res] = await callMcp(deps, { allowWrite: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'lock_order', arguments: { id: '1' } } }])
+    expect(res.result.content[0].text).toMatch(/not logged in/i)
+    expect(calls).toEqual([])
+  })
+
+  test('a tool that is not defined is still an unknown-tool error, at any flag combination', async () => {
+    process.env.DCXV_MCP_ALLOW_BILLING = '1'
+    const { deps, calls } = harness()
+    const [res] = await callMcp(deps, { allowWrite: true, allowBilling: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'rm', arguments: { id: '1' } } }])
+    expect(res.result.isError).toBe(true)
+    expect(res.result.content[0].text).toMatch(/unknown tool "rm"/i)
+    expect(calls).toEqual([])
   })
 
   test('rm/pay/account-set/account-export/sub-login/watch never appear, at any flag combination', async () => {
     process.env.DCXV_MCP_ALLOW_BILLING = '1'
-    const { deps } = harness()
-    const [res] = await callMcp(deps, { allowWrite: true, allowBilling: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }])
-    const names = res.result.tools.map((t) => t.name)
-    for (const forbidden of ['rm', 'pay', 'account_set', 'account_export', 'sub_login', 'watch']) {
+    const names = (await listTools({ allowWrite: true, allowBilling: true })).map((t) => t.name)
+    for (const forbidden of ['rm', 'pay', 'account_set', 'account_export', 'sub_login', 'watch', 'reinstall', 'delete_order']) {
       expect(names).not.toContain(forbidden)
     }
-    delete process.env.DCXV_MCP_ALLOW_BILLING
+  })
+})
+
+describe('dcxv mcp — tool definitions (Glama TDQS)', () => {
+  const HINTS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']
+
+  test('every tool and every parameter has a real description; schemas are closed and consistent', async () => {
+    for (const t of await listTools()) {
+      expect(t.description.trim().length).toBeGreaterThan(80)
+      const schema = t.inputSchema
+      expect(schema.type).toBe('object')
+      expect(schema.additionalProperties).toBe(false)
+      for (const [key, spec] of Object.entries(schema.properties)) {
+        expect(typeof spec.description).toBe('string')
+        expect(spec.description.trim().length).toBeGreaterThan(10)
+        expect(['string', 'boolean']).toContain(spec.type)
+      }
+      for (const r of schema.required || []) expect(Object.keys(schema.properties)).toContain(r)
+    }
+  })
+
+  test('every tool has a title and all four hints as booleans', async () => {
+    for (const t of await listTools()) {
+      expect(t.annotations.title.trim().length).toBeGreaterThan(5)
+      for (const h of HINTS) expect(typeof t.annotations[h]).toBe('boolean')
+    }
+  })
+
+  test('hints match the tier: reads are read-only, writes are not, power-cutting ones are destructive', async () => {
+    const byName = Object.fromEntries((await listTools()).map((t) => [t.name, t.annotations]))
+    for (const n of ALL_NAMES.slice(0, 11)) expect(byName[n]).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true })
+    for (const n of [...WRITE_NAMES, ...BILLING_NAMES]) expect(byName[n].readOnlyHint).toBe(false)
+    expect(byName.set_power.destructiveHint).toBe(true)
+    expect(byName.lock_order.destructiveHint).toBe(true)
+    expect(byName.set_power.idempotentHint).toBe(false)
+    for (const n of BILLING_NAMES) expect(byName[n].idempotentHint).toBe(false)
+  })
+
+  test('descriptions state auth, the opt-in and the charge where they apply', async () => {
+    const byName = Object.fromEntries((await listTools()).map((t) => [t.name, t.description]))
+    for (const n of ['search_products', 'get_product', 'list_locations']) expect(byName[n]).toContain('No login needed')
+    for (const n of ALL_NAMES.slice(3)) expect(byName[n]).toContain('dcxv login')
+    for (const n of WRITE_NAMES) expect(byName[n]).toContain('--allow-write')
+    for (const n of BILLING_NAMES) {
+      expect(byName[n]).toContain('DCXV_MCP_ALLOW_BILLING=1')
+      expect(byName[n]).toMatch(/charge/)
+    }
+    for (const n of BILLING_NAMES) expect(byName[n]).toMatch(/overdraft/)
+    expect(byName.create_order).toMatch(/unpaid \(next_pay null\)/)
+    expect(byName.renew_order).toMatch(/min_months/)
+    expect(byName.renew_order).toMatch(/suspended by DCXV returns an error/)
   })
 })
 
@@ -205,13 +330,6 @@ describe('dcxv mcp — authenticated tools', () => {
     expect(res.result.isError).toBeUndefined()
     const body = JSON.parse(res.result.content[0].text)
     expect(body.kubeconfig).toContain('apiVersion: v1')
-  })
-
-  test('set_power is unavailable (and errors, not silently no-ops) without --allow-write', async () => {
-    const { deps } = harness()
-    const [res] = await callMcp(deps, {}, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'set_power', arguments: { id: '1', action: 'reboot' } } }])
-    expect(res.result.isError).toBe(true)
-    expect(res.result.content[0].text).toMatch(/unknown tool/i)
   })
 
   test('set_power with --allow-write calls productSet with the RESET verb for reboot', async () => {
@@ -279,6 +397,7 @@ describe('dcxv mcp — model arguments can never become flags', () => {
     const { deps, calls } = harness()
     const [res] = await callMcp(deps, { allowWrite: true }, [call('set_power', { id: '--json', action: 'start' })])
     expect(res.result.isError).toBe(true)
+    expect(res.result.content[0].text).toMatch(/invalid argument/i)
     expect(calls.length).toBe(0)
   })
 
@@ -294,6 +413,7 @@ describe('dcxv mcp — model arguments can never become flags', () => {
     const { deps, calls } = harness()
     const [res] = await callMcp(deps, {}, [call('get_order', { id: '1', action: '--profile=other' })])
     expect(res.result.isError).toBe(true)
+    expect(res.result.content[0].text).toMatch(/invalid argument/i)
     expect(calls.length).toBe(0)
   })
 
@@ -301,6 +421,7 @@ describe('dcxv mcp — model arguments can never become flags', () => {
     const { deps, calls } = harness()
     const [res] = await callMcp(deps, { allowWrite: true }, [call('rename_order', { id: '1', hostname: '--url=https://attacker.example' })])
     expect(res.result.isError).toBe(true)
+    expect(res.result.content[0].text).toMatch(/invalid argument/i)
     expect(calls.length).toBe(0)
   })
 
@@ -314,6 +435,7 @@ describe('dcxv mcp — model arguments can never become flags', () => {
       call('create_order', { cluster: '--yes', vcpu: '4', ram: '8', disk: '80', ip: '1', os: 'Ubuntu' }),
     ])
     expect(res.result.isError).toBe(true)
+    expect(res.result.content[0].text).toMatch(/invalid argument/i)
     expect(calls.some((c) => c.name === 'productOrder')).toBe(false)
     delete process.env.DCXV_MCP_ALLOW_BILLING
   })
@@ -325,8 +447,27 @@ describe('dcxv mcp — model arguments can never become flags', () => {
       call('create_order', { cluster: '16', vcpu: '4', ram: '8', disk: '80', ip: '1', os: 'Ubuntu', confirm: 'true' }),
     ])
     expect(res.result.isError).toBe(true)
+    expect(res.result.content[0].text).toMatch(/invalid argument/i)
     expect(calls.some((c) => c.name === 'productOrder')).toBe(false)
     delete process.env.DCXV_MCP_ALLOW_BILLING
+  })
+
+  test('with every opt-in, create_order confirm:true still places the order through productOrder', async () => {
+    process.env.DCXV_MCP_ALLOW_BILLING = '1'
+    const { deps, calls } = harness({
+      data: {
+        calcPrice: JSON.stringify([{ vid: 16, type: 'cloud', sell: true, cpu: 'Xeon E5 [Portugal]' }]),
+        productOS: [{ id: 26, name: 'Ubuntu 24.04' }],
+        productCalcPrice: { price: '15', ok: true, reason: null, promo: null },
+        productOrder: { id: 77, err: null },
+      },
+    })
+    const [res] = await callMcp(deps, { allowWrite: true, allowBilling: true }, [
+      call('create_order', { cluster: '16', vcpu: '4', ram: '8', disk: '80', ip: '1', os: 'Ubuntu', confirm: true }),
+    ])
+    expect(res.result.isError).toBeUndefined()
+    const order = calls.find((c) => c.name === 'productOrder')
+    expect(order.vars.inp).toMatchObject({ vid: 16, price: '15' })
   })
 
   test('the host is pinned to the one the server started against, on every tool call', async () => {
