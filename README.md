@@ -6,6 +6,7 @@
 ![Single binary](https://img.shields.io/badge/install-single%20binary-brightgreen)
 ![Node ≥ 18](https://img.shields.io/badge/node-%E2%89%A518-blue)
 ![MIT license](https://img.shields.io/badge/license-MIT-green)
+[![dcxv-cli MCP server on Glama](https://glama.ai/mcp/servers/dcxv-com/dcxv-cli/badges/score.svg)](https://glama.ai/mcp/servers/dcxv-com/dcxv-cli)
 
 List and inspect servers, order cloud servers and Kubernetes clusters, run power actions,
 reinstall an OS, manage snapshots, backups and ISO images, pay invoices, switch between
