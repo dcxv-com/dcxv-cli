@@ -1072,6 +1072,21 @@ describe('sub-accounts', () => {
     expect(callOf(h, 'userSubAdd').vars).toEqual({ email: 'n@x', fname: 'Name' })
     expect(outStr(h)).toContain('Created sub-account 3')
   })
+  test('add: the first call mails a PIN (nothing created, says how to confirm); --pin sends it; a wrong / expired PIN fails', async () => {
+    let h = harness({ data: { userSubAdd: { err: 'pin_sent' } } })
+    expect(await exec(h, 'sub', 'add', 'n@x', 'New Name')).toBe(0)
+    expect(callOf(h, 'userSubAdd').vars).toEqual({ email: 'n@x', fname: 'New Name' })
+    expect(outStr(h)).toContain('dcxv sub add n@x "New Name" --pin <PIN>')
+    expect(outStr(h)).not.toContain('Created')
+    h = harness({ data: { userSubAdd: { id: 4, email: 'n@x' } } })
+    expect(await exec(h, 'sub', 'add', 'n@x', 'New Name', '--pin', ' A1B2C3 ')).toBe(0)
+    expect(callOf(h, 'userSubAdd').vars).toEqual({ email: 'n@x', fname: 'New Name', pin: 'A1B2C3' })
+    expect(outStr(h)).toContain('Created sub-account 4')
+    for (const err of ['pin', 'expired', 'pin_sent']) {
+      h = harness({ data: { userSubAdd: { err } } })
+      expect([err, await exec(h, 'sub', 'add', 'n@x', 'N', '--pin', '000000')]).toEqual([err, 1])
+    }
+  })
   test('login stores subToken', async () => {
     const h = harness({ data: { userSubLogin: { id: 2, email: 's@x', token: 'SUBTOK' } } })
     expect(await exec(h, 'sub', 'login', '2')).toBe(0)

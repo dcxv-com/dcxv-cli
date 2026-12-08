@@ -193,8 +193,8 @@ export const Q_SUB_ACCOUNTS = `query {
     servers { id active name ip os created next_pay price }
   }
 }`
-export const M_SUB_ADD = `mutation($email: String!, $fname: String!) {
-  userSubAdd(email: $email, fname: $fname) { id email id_parent err }
+export const M_SUB_ADD = `mutation($email: String!, $fname: String!, $pin: String) {
+  userSubAdd(email: $email, fname: $fname, pin: $pin) { id email id_parent err }
 }`
 export const M_SUB_LOGIN = `mutation($id: Int!) {
   userSubLogin(id: $id) { id email token err }

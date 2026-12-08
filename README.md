@@ -399,7 +399,8 @@ dcxv tx 900 invoice inv.pdf
 
 ```bash
 dcxv sub ls
-dcxv sub add client@example.com "Client Name"
+dcxv sub add client@example.com "Client Name"              # mails a PIN to that address
+dcxv sub add client@example.com "Client Name" --pin A1B2C3  # creates the sub-account
 dcxv sub login 7           # work as that sub-account
 dcxv sub exit              # back to your own
 ```

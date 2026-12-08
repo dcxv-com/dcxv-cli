@@ -90,7 +90,7 @@ Usage:
                                                 (prints the URL; saves the PDF if outfile given)
   dcxv pay [<method> <amount>]                 Show methods, or create a payment
   dcxv sub [ls]                                List sub-accounts
-  dcxv sub add <email> <fname>                 Create a sub-account
+  dcxv sub add <email> <fname> [--pin <PIN>]   Create a sub-account (mails a PIN to it first)
   dcxv sub login <id> | exit                   Switch into / out of a sub-account
   dcxv watch [<id>]                            Stream live deploy/task progress
   dcxv console <id>                            Attach to the serial console (Ctrl-] to
@@ -156,6 +156,7 @@ function parse(argv) {
       backup: { type: 'string' },
       hostname: { type: 'string' },
       k8s: { type: 'string' },
+      pin: { type: 'string' },
       price: { type: 'boolean', default: false },
       watch: { type: 'boolean', default: false },
       vnc: { type: 'boolean', default: false },
@@ -1326,10 +1327,16 @@ async function handleSub(client, config, positionals, flags, io) {
       ])
     case 'add': {
       const [, , email, fname] = positionals
-      if (!email || !fname) throw new DcxvError('Usage: dcxv sub add <email> <fname>')
-      const { userSubAdd: r } = await client.request(M_SUB_ADD, { email, fname })
+      if (!email || !fname) throw new DcxvError('Usage: dcxv sub add <email> <fname> [--pin <PIN>]')
+      // the api mails a PIN to the new address first (err pin_sent); the same call with --pin creates the sub-account
+      const pin = typeof flags.pin === 'string' ? flags.pin.trim() : ''
+      const { userSubAdd: r } = await client.request(M_SUB_ADD, pin ? { email, fname, pin } : { email, fname })
       if (flags.json) return void io.out(formatJson(r))
       if (!r) throw new DcxvError(`Sub-account create failed: ${NULL_RESULT_HINT}`)
+      if (r.err === 'pin_sent' && !pin) {
+        return void io.out(`A PIN code was sent to ${email}. Nothing is created yet; confirm with:\n  dcxv sub add ${email} ${JSON.stringify(fname)} --pin <PIN>`)
+      }
+      if (r.err === 'pin_sent' || r.err === 'expired') throw new DcxvError(`Sub-account create failed: ${r.err === 'expired' ? 'the PIN has expired' : 'no PIN pending for this address'}. Run "dcxv sub add ${email} ${JSON.stringify(fname)}" for a new one.`)
       if (r.err) throw new DcxvError(`Sub-account create failed: ${r.err}`)
       return void io.out(color.green(`Created sub-account ${r.id} <${r.email}>`))
     }
