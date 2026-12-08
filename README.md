@@ -205,6 +205,12 @@ dcxv tx [<id>]                       Transactions, or one in detail  (alias: txn
 dcxv tx <id> invoice [outfile]       PDF invoice (prints the URL, saves it if given a file)
 dcxv pay [<method> <amount>]         Show methods, or create a payment
 dcxv sub [ls|add|login|exit]         Manage / switch into sub-accounts
+dcxv dns [ls] | show <domain>        DNS zones (free with a paid server) / a zone's records
+dcxv dns add | verify <domain>       Add a zone (prints its TXT proof) / check it: active = served
+dcxv dns rm <domain>                 Remove a zone and its records      (--yes)
+dcxv dns rec-add <domain> <name> <type> <data> [--ttl s]   Add a record
+dcxv dns rec-set <id> <name> <type> <data> [--ttl s]       Replace a record
+dcxv dns rec-rm <id>                 Remove a record                    (--yes)
 dcxv watch [<id>]                    Stream live deploy/task progress
 dcxv console <id>                    Attach to the serial console (Ctrl-] to detach);
                                       --vnc opens the graphical console in a browser
@@ -333,11 +339,11 @@ sent." and makes no request. Each tool carries MCP annotations (`readOnlyHint`,
 | Tier | Callable with | Tools |
 |---|---|---|
 | Public | (none) | `search_products`, `get_product`, `list_locations` — no login required |
-| Read-only | (none, once logged in) | `whoami`, `get_account`, `balance`, `list_orders`, `get_order`, `list_os`, `list_clusters`, `list_transactions` |
-| Write | `--allow-write` | `set_power`, `rename_order`, `lock_order`, `unlock_order` — reversible, never charges the account (`lock_order` powers the server off, `unlock_order` back on) |
+| Read-only | (none, once logged in) | `whoami`, `get_account`, `balance`, `list_orders`, `get_order`, `list_os`, `list_clusters`, `list_transactions`, `list_dns_zones`, `get_dns_zone` |
+| Write | `--allow-write` | `set_power`, `rename_order`, `lock_order`, `unlock_order`, `add_dns_zone`, `verify_dns_zone`, `set_dns_record`, `remove_dns_record` — never charge the account (`lock_order` powers the server off, `unlock_order` back on) |
 | Billing | `--allow-write --allow-billing` + `DCXV_MCP_ALLOW_BILLING=1` | `create_order` (price-check only unless `confirm: true`), `renew_order` |
 
-`rm`, `pay`, `account set`/`export`, `sub login` and `watch` are **never** defined as MCP
+`rm`, `dns rm`, `pay`, `account set`/`export`, `sub login` and `watch` are **never** defined as MCP
 tools, at any flag combination — the same destructive/irreversible/streaming set this CLI
 already treats carefully everywhere else. The billing tier needs both a flag and an
 environment variable on purpose: a tool result can echo back free text you or a colleague

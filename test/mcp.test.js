@@ -10,6 +10,7 @@ const NAME_BY_QUERY = new Map([
   [Q.Q_PRODUCT_DETAIL, 'productId'], [Q.Q_PRODUCT_MON, 'productMon'],
   [Q.Q_PRODUCT_OS, 'productOS'], [Q.Q_CALC_PRICE_TABLE, 'calcPrice'],
   [Q.Q_TRANSACTIONS, 'userTrans'], [Q.M_PRODUCT_ORDER, 'productOrder'], [Q.Q_CALC_PRICE, 'productCalcPrice'],
+  [Q.Q_DNS_ZONES, 'dnsZones'], [Q.Q_DNS_RECS, 'dnsRecs'], [Q.M_DNS_ZONE_ADD, 'dnsZoneAdd'], [Q.M_DNS_ZONE_VERIFY, 'dnsZoneVerify'], [Q.M_DNS_REC_MOD, 'dnsRecMod'],
 ])
 
 function harness({ data = {}, token = 't' } = {}) {
@@ -111,15 +112,17 @@ describe('dcxv mcp — protocol basics', () => {
 // Frozen literal, not derived from mcp.js: a tool added, removed or renamed must show up here.
 const ALL_NAMES = [
   'search_products', 'get_product', 'list_locations',
-  'whoami', 'get_account', 'balance', 'list_orders', 'get_order', 'list_os', 'list_clusters', 'list_transactions',
-  'set_power', 'rename_order', 'lock_order', 'unlock_order',
+  'whoami', 'get_account', 'balance', 'list_orders', 'get_order', 'list_os', 'list_clusters', 'list_transactions', 'list_dns_zones', 'get_dns_zone',
+  'set_power', 'rename_order', 'lock_order', 'unlock_order', 'add_dns_zone', 'verify_dns_zone', 'set_dns_record', 'remove_dns_record',
   'create_order', 'renew_order',
 ]
-const WRITE_NAMES = ['set_power', 'rename_order', 'lock_order', 'unlock_order']
+const WRITE_NAMES = ['set_power', 'rename_order', 'lock_order', 'unlock_order', 'add_dns_zone', 'verify_dns_zone', 'set_dns_record', 'remove_dns_record']
 const BILLING_NAMES = ['create_order', 'renew_order']
 const VALID_ARGS = {
   set_power: { id: '1', action: 'reboot' }, rename_order: { id: '1', hostname: 'web-1' },
   lock_order: { id: '1' }, unlock_order: { id: '1' }, renew_order: { id: '1' },
+  add_dns_zone: { domain: 'example.com' }, verify_dns_zone: { domain: 'example.com' }, remove_dns_record: { id: '42' },
+  set_dns_record: { domain: 'example.com', name: 'www', type: 'A', rdata: '203.0.113.10' },
   create_order: { cluster: '16', vcpu: '4', ram: '8', disk: '80', ip: '1', os: 'Ubuntu', confirm: true },
 }
 const listTools = async (flags = {}) => {
@@ -188,12 +191,13 @@ describe('dcxv mcp — tool tiers', () => {
     }
   })
 
-  test('--allow-write enables the write tier only: write tools reach productSet, billing stays refused', async () => {
+  test('--allow-write enables the write tier only: write tools reach their mutation, billing stays refused', async () => {
+    const OP = { add_dns_zone: 'dnsZoneAdd', verify_dns_zone: 'dnsZoneVerify', set_dns_record: 'dnsRecMod', remove_dns_record: 'dnsRecMod' }
     for (const name of WRITE_NAMES) {
-      const { deps, calls } = harness({ data: { productSet: { id: 1, err: null } } })
+      const { deps, calls } = harness({ data: { productSet: { id: 1, err: null }, dnsZoneAdd: { zone: {} }, dnsZoneVerify: { zone: { status: 'active' } }, dnsRecMod: { ok: true } } })
       const [res] = await callMcp(deps, { allowWrite: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: VALID_ARGS[name] } }])
       expect(res.result.isError).toBeUndefined()
-      expect(calls.map((c) => c.name)).toEqual(['productSet'])
+      expect(calls.map((c) => c.name)).toEqual([OP[name] || 'productSet'])
     }
     for (const name of BILLING_NAMES) await expectRefused(name, { allowWrite: true })
   })

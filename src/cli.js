@@ -10,6 +10,7 @@ import { VERSION } from './version.js'
 import { tryOpenBrowser } from './browser.js'
 import { mintKvmUrl, mintKvmSession, termproxy, openConsole } from './console.js'
 import { runMcpServer, defaultStdioIo } from './mcp.js'
+import { handleDns } from './dns.js'
 import {
   color, money, ts, formatJson, formatTable, formatKeyVals, progressBar, parseProgress, endLine,
   parseStat, formatUptime, bytesHuman, sparkline, seriesStats,
@@ -92,6 +93,17 @@ Usage:
   dcxv sub [ls]                                List sub-accounts
   dcxv sub add <email> <fname> [--pin <PIN>]   Create a sub-account (mails a PIN to it first)
   dcxv sub login <id> | exit                   Switch into / out of a sub-account
+  dcxv dns [ls] | show <domain>                Your DNS zones (free with a paid server) /
+                                                one zone's records
+  dcxv dns add | verify <domain>               Add a zone (prints the TXT record that proves
+                                                it) / check it: active = served
+  dcxv dns rm <domain>                         Remove a zone and its records    (--yes)
+  dcxv dns rec-add <domain> <name> <type> <data> [--ttl s]
+                                                Add a record (A AAAA CNAME MX TXT SRV CAA;
+                                                name @ = the domain itself)
+  dcxv dns rec-set <rec-id> <name> <type> <data> [--ttl s]
+                                                Replace a record (id from "dcxv dns show")
+  dcxv dns rec-rm <rec-id>                     Remove a record                  (--yes)
   dcxv watch [<id>]                            Stream live deploy/task progress
   dcxv console <id>                            Attach to the serial console (Ctrl-] to
                                                 detach). Windows guests have no serial
@@ -105,10 +117,11 @@ Usage:
   dcxv mcp [--allow-write] [--allow-billing]   Run a local MCP server over stdio for an
                                                 MCP-aware agent, reusing this session's
                                                 login. Lists every tool, runs only reads by
-                                                default; --allow-write enables reversible
-                                                actions (power/rename/lock); --allow-billing
-                                                (+ env var DCXV_MCP_ALLOW_BILLING=1) enables
-                                                actions that charge the account. rm/pay/
+                                                default; --allow-write enables actions that
+                                                charge nothing (power/rename/lock, DNS zones
+                                                and records); --allow-billing (+ env var
+                                                DCXV_MCP_ALLOW_BILLING=1) enables actions
+                                                that charge the account. rm/dns rm/pay/
                                                 account set or export/sub login/watch are
                                                 never exposed.
 
@@ -157,6 +170,7 @@ function parse(argv) {
       hostname: { type: 'string' },
       k8s: { type: 'string' },
       pin: { type: 'string' },
+      ttl: { type: 'string' },
       price: { type: 'boolean', default: false },
       watch: { type: 'boolean', default: false },
       vnc: { type: 'boolean', default: false },
@@ -261,6 +275,7 @@ async function dispatch(argv, deps, io) {
     case 'tx': return positionals[1] ? handleTx(client, positionals, flags, io) : handleTransactions(client, flags, io)
     case 'pay': return handlePay(client, positionals, flags, io)
     case 'sub': return handleSub(client, config, positionals, flags, io)
+    case 'dns': return handleDns(client, positionals, flags, io)
     case 'watch': return handleWatch(client, positionals[1], flags.json, io)
     case 'console': return handleConsole(client, positionals, flags, io)
     default:
@@ -1505,7 +1520,7 @@ function handleWatch(client, filterId, json, io, { onDone } = {}) {
 
 // -------------------------------------------------------------- completions
 
-const COMMANDS = 'login config profile whoami account balance orders products ls list os clusters order get set rm transactions txns history tx pay sub watch console mcp completion version help'
+const COMMANDS = 'login config profile whoami account balance orders products ls list os clusters order get set rm transactions txns history tx pay sub dns watch console mcp completion version help'
 
 export function completionScript(shell) {
   switch (shell) {

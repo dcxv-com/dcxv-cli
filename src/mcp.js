@@ -45,7 +45,7 @@ export function defaultStdioIo() {
 // needs, and nothing that redirects the request (--url) or switches account (--profile).
 // Anything else with a leading dash means a model value was passed as `cmd` instead of
 // `rest`, which is the bug this whole split exists to prevent.
-const TOOL_FLAGS = new Set(['--cluster', '--vcpu', '--ram', '--disk', '--ip', '--os', '--hostname', '--yes', '--price'])
+const TOOL_FLAGS = new Set(['--cluster', '--vcpu', '--ram', '--disk', '--ip', '--os', '--hostname', '--yes', '--price', '--ttl'])
 
 // Runs one CLI command in-process and returns its parsed --json output (or throws the
 // message dcxv would have printed to stderr on failure).
@@ -91,6 +91,13 @@ const OS_NAME = '^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,63}$'
 // A public catalog productID. Not argv-bound (it goes through encodeURIComponent into a
 // URL path) — this is hygiene, not the injection fix.
 const CATALOG_ID = '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+
+// DNS: a record's owner name inside its zone (@ = the domain itself, *, _sip._tcp) and its data
+// (positional after '--', so only control characters are refused here; api-my checks the rest)
+const DNS_NAME = '^(@|[A-Za-z0-9_*][A-Za-z0-9_*.-]{0,252})$'
+const DNS_DATA = '^[^\\x00-\\x1f]{1,2048}$'
+const DOMAIN = { type: 'string', pattern: HOSTNAME, description: 'The zone\'s domain, e.g. "example.com".' }
+const REC_ID = { type: 'string', pattern: ID, description: 'Record id, the `id` of a get_dns_zone record, e.g. "42". Digits only.' }
 
 const clip = (v) => { const s = String(v); return s.length > 60 ? s.slice(0, 57) + '...' : s }
 
@@ -274,6 +281,22 @@ const READ_TOOLS = [
     annotations: { title: 'List billing transactions', ...READ_ONLY },
     run: async (_a, ctx) => textResult(await runJson(ctx, ['tx'])),
   },
+  {
+    name: 'list_dns_zones',
+    description: 'DNS zones of the logged-in account (DCXV DNS hosting, free with an active paid server). Returns {zones, nses, limits}: each zone has domain, status (active = served, pending = waiting for its TXT proof, suspended, lapsed = no paid server for 14 days), nses (its name servers), recs (record count), verify (pending: the TXT record {name, type, value} that proves the domain), review (proven, held for a staff check) and ns_ok (active: the domain is delegated to nses; null = the lookup failed). ' +
+      'Records of one zone come from get_dns_zone. Needs `dcxv login`; read-only.',
+    inputSchema: NO_ARGS,
+    annotations: { title: 'List your DNS zones', ...READ_ONLY },
+    run: async (_a, ctx) => textResult(await runJson(ctx, ['dns', 'ls'])),
+  },
+  {
+    name: 'get_dns_zone',
+    description: 'One DNS zone of the logged-in account with its records: {zone, recs: [{id, name, ttl, type, rdata}]}; name @ is the domain itself, an empty ttl means the zone default (3600). ' +
+      'The record id is what set_dns_record and remove_dns_record take. A domain that is not a zone of the account is a tool error. Needs `dcxv login`; read-only.',
+    inputSchema: { type: 'object', properties: { domain: DOMAIN }, required: ['domain'], additionalProperties: false },
+    annotations: { title: 'Get the records of a DNS zone', ...READ_ONLY },
+    run: async (args, ctx) => textResult(await runJson(ctx, ['dns', 'show'], [args.domain])),
+  },
 ]
 
 // --- --allow-write: reversible, non-financial actions only. Never `reinstall`
@@ -329,6 +352,55 @@ const WRITE_TOOLS = [
     inputSchema: { type: 'object', properties: { id: PRODUCT_ID }, required: ['id'], additionalProperties: false },
     annotations: { title: 'Unlock a server (powers it on)', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: async (args, ctx) => textResult(await runJson(ctx, ['set'], [args.id, 'unlock'])),
+  },
+  {
+    name: 'add_dns_zone',
+    description: 'Add a domain to the DNS hosting of the logged-in account (free with an active paid server; up to 10 zones and 5 new ones a day). The zone starts pending and is not served yet: the answer {zone} carries zone.verify, the TXT record to publish at the DNS provider that serves the domain now (the domain keeps its current name servers until the zone is active); verify_dns_zone then checks it. No charge. ' +
+      'Works only when the server runs as `dcxv mcp --allow-write`, otherwise the call is refused and nothing is sent; needs `dcxv login`.',
+    inputSchema: { type: 'object', properties: { domain: DOMAIN }, required: ['domain'], additionalProperties: false },
+    annotations: { title: 'Add a DNS zone', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (args, ctx) => textResult(await runJson(ctx, ['dns', 'add'], [args.domain])),
+  },
+  {
+    name: 'verify_dns_zone',
+    description: 'Check the TXT proof of a pending zone through public resolvers. Found: the zone becomes active and is served on its nses at once; the domain resolves through it once its name servers at the registrar are those nses (ns_ok in list_dns_zones), or it waits for a staff check ({zone} with review: true) when its name looks like a bank or login page. Not found: a tool error naming the TXT record expected (DNS changes can take a few minutes). An already active zone answers {zone} unchanged. No charge. ' +
+      'Works only when the server runs as `dcxv mcp --allow-write`, otherwise the call is refused and nothing is sent; needs `dcxv login`.',
+    inputSchema: { type: 'object', properties: { domain: DOMAIN }, required: ['domain'], additionalProperties: false },
+    annotations: { title: 'Verify a DNS zone', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (args, ctx) => textResult(await runJson(ctx, ['dns', 'verify'], [args.domain])),
+  },
+  {
+    name: 'set_dns_record',
+    description: 'Add a record to a DNS zone of the logged-in account (domain, no id), or replace an existing record (id from get_dns_zone; name, type and rdata are all written, ttl kept when omitted). Types A, AAAA, CNAME, MX, TXT, SRV, CAA; A / AAAA point to public addresses only; up to 200 records per account. An active zone serves the change within seconds. Returns {ok: true}; a refusal is a tool error with the reason. No charge. ' +
+      'Works only when the server runs as `dcxv mcp --allow-write`, otherwise the call is refused and nothing is sent; needs `dcxv login`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        domain: { ...DOMAIN, description: 'The zone of a new record, e.g. "example.com"; not used with id.' },
+        id: { ...REC_ID, description: 'Record id from get_dns_zone: replaces that record. Omit it to add a new record.' },
+        name: { type: 'string', pattern: DNS_NAME, description: 'Owner name inside the zone: "@" for the domain itself, "www", "mail", "*", "_sip._tcp".' },
+        type: { type: 'string', enum: ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'SRV', 'CAA'], description: 'Record type.' },
+        rdata: { type: 'string', pattern: DNS_DATA, description: 'Record data, e.g. "203.0.113.10", "10 mail.example.com.", "v=spf1 mx -all", "0 issue \\"letsencrypt.org\\"".' },
+        ttl: { type: 'string', pattern: '^[0-9]{2,5}$', description: 'TTL in seconds, 60..86400, e.g. "300". Omitted: the zone default (new record) or unchanged (replace).' },
+      },
+      required: ['name', 'type', 'rdata'],
+      additionalProperties: false,
+    },
+    annotations: { title: 'Add or replace a DNS record', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    run: async (args, ctx) => {
+      const ttl = args.ttl ? ['--ttl', args.ttl] : []
+      if (args.id) return textResult(await runJson(ctx, ['dns', 'rec-set', ...ttl], [args.id, args.name, args.type, args.rdata]))
+      if (!args.domain) return errorResult('Missing required argument(s): domain (or id to replace a record). Nothing was sent.')
+      return textResult(await runJson(ctx, ['dns', 'rec-add', ...ttl], [args.domain, args.name, args.type, args.rdata]))
+    },
+  },
+  {
+    name: 'remove_dns_record',
+    description: 'Delete one record (id from get_dns_zone) of a DNS zone of the logged-in account; an active zone stops serving it within seconds. Returns {ok: true}. No charge. ' +
+      'Works only when the server runs as `dcxv mcp --allow-write`, otherwise the call is refused and nothing is sent; needs `dcxv login`.',
+    inputSchema: { type: 'object', properties: { id: REC_ID }, required: ['id'], additionalProperties: false },
+    annotations: { title: 'Remove a DNS record', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    run: async (args, ctx) => textResult(await runJson(ctx, ['dns', 'rec-rm', '--yes'], [args.id])),
   },
 ]
 
