@@ -214,3 +214,12 @@ export const M_CLI_AUTH_START = `mutation($name: String) {
 export const S_CLI_AUTH = `subscription($deviceCode: String!) {
   cliAuthSub(deviceCode: $deviceCode) { status token }
 }`
+
+// --- DNS hosting (api-my SDL/Dns.gql, lib/dns-client.js). Every answer is a JSON scalar:
+// the data, or {err} (a readable refusal; verify may add the zone).
+export const Q_DNS_ZONES = `query { dnsZones }`
+export const Q_DNS_RECS = `query($domain: String!) { dnsRecs(domain: $domain) }`
+export const M_DNS_ZONE_ADD = `mutation($domain: String!) { dnsZoneAdd(domain: $domain) }`
+export const M_DNS_ZONE_VERIFY = `mutation($domain: String!) { dnsZoneVerify(domain: $domain) }`
+export const M_DNS_ZONE_REM = `mutation($domain: String!) { dnsZoneRem(domain: $domain) }`
+export const M_DNS_REC_MOD = `mutation($inp: inpDnsRec!, $rem: Boolean) { dnsRecMod(inp: $inp, rem: $rem) }`
