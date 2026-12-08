@@ -142,16 +142,20 @@ For CI or an SSH-only box, create a personal API token at <https://dcxv.com/my/a
 directly:
 
 ```bash
-dcxv login <token>          # saved to ~/.config/dcxv/config.json (chmod 600)
+dcxv login - < token.txt    # reads the token from stdin, saved to ~/.config/dcxv/config.json (chmod 600)
 export DCXV_TOKEN=<token>   # or per-shell, nothing written to disk
 ```
+
+`dcxv login <token>` still works, but prints a warning: a token on the command line is visible to
+other users in `ps` and stays in your shell history. The same goes for `dcxv set <id> password
+<pass>`; use `-` to read it from stdin.
 
 ### Profiles
 
 Keep several accounts side by side:
 
 ```bash
-dcxv login <token> --profile work
+dcxv login - --profile work < work-token.txt
 dcxv profile ls             # * marks the active one
 dcxv profile use work       # or --profile / DCXV_PROFILE per command
 dcxv profile rm work
@@ -160,11 +164,11 @@ dcxv profile rm work
 ## Commands
 
 ```
-dcxv login [<token>]                 Authorize this device (or save a token directly)
+dcxv login [<token>|-]               Authorize this device (or save a token; - = stdin)
 dcxv whoami                          Authenticated account
 dcxv account                         Full profile (org/address/language/currency/SSH key)
 dcxv account set <field> <value>     Update a profile field
-dcxv account export [outfile]        Download your account data as JSON
+dcxv account export [outfile]        Download your account data as JSON (file mode 600)
 dcxv balance                         Balance + accepted payment methods
 
 dcxv orders                          List servers/products      (alias: ls, list, products)
@@ -181,7 +185,7 @@ dcxv order --cluster … --vcpu …      Order a server (dry-run unless --yes)
 dcxv set <id> power <cmd>            start | stop | shutdown | reset | pass (--yes, not for start)
 dcxv set <id> reinstall <os|id>      Reinstall the OS                   (--yes, --watch)
 dcxv set <id> rename <hostname>      Rename the server
-dcxv set <id> password [<pass>]      Set a password (generates one if omitted)  (--yes)
+dcxv set <id> password [<pass>|-]    Set a password (generated if omitted, - = stdin) (--yes)
 dcxv set <id> renew                  Renew now (charges balance)        (--yes)
 dcxv set <id> autoprolong <on|off>   Toggle auto-renew
 dcxv set <id> lock | unlock          Lock / unlock the server           (lock: --yes)

@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import { readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
+import { createInterface } from 'node:readline'
 import { DcxvError } from './client.js'
 import { VERSION } from './version.js'
 import { tryOpenBrowser } from './browser.js'
@@ -30,7 +31,8 @@ Usage:
   dcxv login [<token>] [--profile p]          With no token: opens your browser to approve
                                                 this device and saves the token automatically.
                                                 With a token: saves it directly (create one at
-                                                /my/api).
+                                                /my/api); "-" reads it from stdin, out of
+                                                ps and shell history.
   dcxv config                                  Show active config (token masked)
   dcxv profile ls | use <name> | rm <name>     Manage named account profiles
   dcxv whoami                                  Show the authenticated account
@@ -38,7 +40,8 @@ Usage:
   dcxv account set <field> <value>             Update a profile field (fname/lname/org/city/addr/
                                                 tel/sshkey/currency/lang/invoice-email/notify-bill;
                                                 sshkey accepts @file)
-  dcxv account export [outfile]                Download your account data (JSON)
+  dcxv account export [outfile]                Download your account data (JSON; the
+                                                file is owner-only, it holds passwords)
   dcxv balance                                 Balance + accepted payment methods
   dcxv orders | products | ls | list           List servers/products
   dcxv os [filter...]                          List available OS images; every extra word
@@ -65,7 +68,8 @@ Usage:
   dcxv set <id> lock | unlock                  Lock/unlock the server (lock: --yes)
   dcxv set <id> rename <hostname>              Rename the server
   dcxv set <id> notify-emails <emails>         Set expiration-notice e-mails
-  dcxv set <id> password [<pass>]              Set a custom password (generates if omitted) (--yes)
+  dcxv set <id> password [<pass>|-]            Set a custom password (generates if omitted;
+                                                "-" reads it from stdin) (--yes)
   dcxv set <id> mac <ip> <mac>                 Set MAC for an IP
   dcxv set <id> ptr <ip> <ptr>                 Set PTR (rDNS) for an IP
   dcxv set <id> snap-restore <name>            Restore snapshot            (--yes)
@@ -120,7 +124,7 @@ Global flags:
                  running "dcxv watch <id>" immediately afterward)
   -h, --help     Show this help
 
-Auth: DCXV_TOKEN env var, or "dcxv login <token>".`
+Auth: DCXV_TOKEN env var, or "dcxv login" (a token file: "dcxv login - < file").`
 
 // -------------------------------------------------------------- entrypoint
 
@@ -197,7 +201,9 @@ async function dispatch(argv, deps, io) {
   // --- commands that need no authenticated client ---
   switch (cmd) {
     case 'login': {
-      const argToken = positionals[1]
+      let argToken = positionals[1]
+      if (argToken === '-') argToken = await readSecret(deps, io, 'token')
+      else if (argToken) io.err(color.yellow(argvSecretWarning('token', 'dcxv login -')))
       if (argToken) {
         // Clear any active sub-account token so re-authenticating a profile can't
         // silently leave you inside a previously-entered sub-account.
@@ -251,7 +257,7 @@ async function dispatch(argv, deps, io) {
     case 'list': return handleProducts(client, flags, io)
     case 'order': return handleOrder(client, positionals, flags, io)
     case 'get': return handleGet(client, positionals, flags, io)
-    case 'set': return handleSet(client, positionals, flags, io)
+    case 'set': return handleSet(client, positionals, flags, io, deps)
     case 'rm': return handleRm(client, positionals, flags, io)
     case 'os': return handleOS(client, positionals, flags, io)
     case 'clusters': return handleClusters(client, positionals, flags, io)
@@ -327,6 +333,32 @@ export function coerce(v) {
   if (v === 'true') return true
   if (v === 'false') return false
   if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v)
+  return v
+}
+
+// credentials (kubeconfig, account export with server passwords): owner only, also when
+// the file already existed (mode applies on create only)
+const writePrivate = (file, data) => {
+  try { chmodSync(file, 0o600) } catch { /* a new file: mode below */ }
+  writeFileSync(file, data, { mode: 0o600 })
+}
+
+// argv is visible to every local user in `ps` and lands in shell history; '-' reads stdin instead
+const argvSecretWarning = (what, cmd) =>
+  `Warning: a ${what} on the command line is visible to other users (ps) and kept in shell history. Next time pipe it: ${cmd} (reads one line from stdin).`
+
+const readStdinLine = () => new Promise((resolve) => {
+  const rl = createInterface({ input: process.stdin, terminal: false })
+  let line = null
+  rl.once('line', (l) => { line = l; rl.close() })
+  rl.once('close', () => resolve(line ?? ''))
+})
+
+async function readSecret(deps, io, what) {
+  if (process.stdin.isTTY && !deps.readStdin) io.err(`Enter the ${what} and press Enter:`)
+  // only a CRLF's \r goes: spaces may belong to a password
+  const v = String(await (deps.readStdin || readStdinLine)()).replace(/\r?\n?$/, '')
+  if (!v.trim()) throw new DcxvError(`No ${what} on stdin.`)
   return v
 }
 
@@ -426,7 +458,7 @@ async function handleAccount(client, positionals, flags, io) {
       const { userDownload } = await client.request(Q_USER_DOWNLOAD)
       const text = typeof userDownload === 'string' ? userDownload : formatJson(userDownload)
       const outfile = positionals[2]
-      if (outfile) { writeFileSync(outfile, text); io.out(color.green(`Account data written to ${outfile}`)); return }
+      if (outfile) { writePrivate(outfile, text); io.out(color.green(`Account data written to ${outfile}`)); return }
       io.out(text)
       return
     }
@@ -537,9 +569,7 @@ async function handleGet(client, positionals, flags, io) {
       if (!productId?.k8sKubeconfig) throw new DcxvError(`No kubeconfig available for ${id} (not a ready k8s cluster).`)
       const outfile = positionals[3]
       if (outfile) {
-        // a cluster-admin credential: owner only, also when the file already existed (mode applies on create)
-        writeFileSync(outfile, productId.k8sKubeconfig, { mode: 0o600 })
-        chmodSync(outfile, 0o600)
+        writePrivate(outfile, productId.k8sKubeconfig)
         io.out(color.green(`Kubeconfig written to ${outfile}`))
       } else if (flags.json) {
         // Previously ignored --json entirely and always wrote the raw YAML - harmless for
@@ -558,7 +588,7 @@ async function handleGet(client, positionals, flags, io) {
 }
 
 // Mutations: power control + every productSet-driven change.
-async function handleSet(client, positionals, flags, io) {
+async function handleSet(client, positionals, flags, io, deps) {
   const id = need(positionals[1], 'dcxv set <id> <action> [args]', 'dcxv set 123 power start')
   const action = need(positionals[2], 'dcxv set <id> <action> [args]', 'dcxv set 123 power start')
   const idNum = intId(id)
@@ -595,7 +625,10 @@ async function handleSet(client, positionals, flags, io) {
     }
     case 'password': {
       requireYes(flags, `replace the password of ${id}`)
-      const pass = positionals[3] || genPassword()
+      let pass = positionals[3]
+      if (pass === '-') pass = await readSecret(deps, io, 'password')
+      else if (pass) io.err(color.yellow(argvSecretWarning('password', `dcxv set ${id} password - --yes`)))
+      pass ||= genPassword()
       const { productSet } = await client.request(M_PRODUCT_SET, { inp: { id: idNum, cmd: 'PASS', pass } })
       if (flags.json) return void io.out(formatJson({ ...productSet, pass }))
       if (!productSet) throw new DcxvError(`Failed: ${NULL_RESULT_HINT}`)

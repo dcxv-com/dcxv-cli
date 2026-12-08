@@ -11,7 +11,7 @@ export function makeClient({ url, token }) {
 
   function requireToken() {
     if (!token) {
-      throw new DcxvError('No API token. Run "dcxv login <token>" or set DCXV_TOKEN. Create a token at ' + url + '/my/api')
+      throw new DcxvError('No API token. Run "dcxv login" (or "dcxv login - < token-file") or set DCXV_TOKEN. Create a token at ' + url + '/my/api')
     }
   }
 

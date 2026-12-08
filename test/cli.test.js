@@ -88,6 +88,30 @@ describe('meta commands', () => {
     expect(await exec(h, 'login', 'TOKV')).toBe(0)
     expect(h.saved[0].patch).toEqual({ token: 'TOKV', url: undefined, subToken: null })
     expect(outStr(h)).toContain('Saved token')
+    // still works for old scripts, but warns that argv is visible in ps / history
+    expect(errStr(h)).toContain('visible to other users')
+    expect(errStr(h)).toContain('dcxv login -')
+  })
+  test('login - reads the token from stdin (CRLF cut), no warning', async () => {
+    const h = harness()
+    h.deps.readStdin = async () => 'TOKS\r'
+    expect(await exec(h, 'login', '-')).toBe(0)
+    expect(h.saved[0].patch).toEqual({ token: 'TOKS', subToken: null })
+    expect(errStr(h)).toBe('')
+  })
+  test('help and the no-token error point at login without a token on argv', async () => {
+    const { HELP } = await import('../src/cli.js')
+    expect(HELP).not.toContain('"dcxv login <token>"')
+    const { makeClient } = await import('../src/client.js')
+    await expect(makeClient({ url: 'https://dcxv.com', token: '' }).request('q')).rejects.toThrow('"dcxv login - < token-file"')
+  })
+  test('login - with empty stdin -> exit 1, nothing saved, no device flow', async () => {
+    const h = harness()
+    h.deps.readStdin = async () => '   '
+    h.deps.makeClient = () => { throw new Error('device flow must not start') }
+    expect(await exec(h, 'login', '-')).toBe(1)
+    expect(errStr(h)).toContain('No token on stdin')
+    expect(h.saved).toEqual([])
   })
   // `dcxv login` with no token now starts the device-authorization flow instead of
   // erroring — see test/login.test.js for full coverage of that path.
@@ -177,6 +201,23 @@ describe('account', () => {
     const h = harness({ data: { userMod: { err: 'bad currency' } } })
     expect(await exec(h, 'account', 'set', 'currency', 'ZZZ')).toBe(1)
     expect(errStr(h)).toContain('bad currency')
+  })
+  test('account export file is 0600, new and pre-existing (umask 022 / 0644)', async () => {
+    const { mkdtempSync, statSync, writeFileSync, chmodSync, readFileSync, rmSync } = await import('node:fs')
+    const dir = mkdtempSync(`${process.env.TMPDIR || '/tmp'}/dcxv-exp-`)
+    const prev = process.umask(0o022)
+    try {
+      const h = harness({ data: { userDownload: '{"pass":"pw"}' } })
+      const fresh = `${dir}/new.json`
+      expect(await exec(h, 'account', 'export', fresh)).toBe(0)
+      expect(statSync(fresh).mode & 0o777).toBe(0o600)
+      expect(readFileSync(fresh, 'utf8')).toBe('{"pass":"pw"}')
+      const old = `${dir}/old.json`
+      writeFileSync(old, 'stale'); chmodSync(old, 0o644)
+      expect(await exec(h, 'account', 'export', old)).toBe(0)
+      expect(statSync(old).mode & 0o777).toBe(0o600)
+      expect(readFileSync(old, 'utf8')).toBe('{"pass":"pw"}')
+    } finally { process.umask(prev); rmSync(dir, { recursive: true }) }
   })
   test('account export prints the JSON blob', async () => {
     const h = harness({ data: { userDownload: '{"account":7}' } })
@@ -337,11 +378,34 @@ describe('set <id> web-parity mutations', () => {
     await exec(h, 'set', '1', 'password', 'MyPass123', '--yes')
     expect(callOf(h, 'productSet').vars).toEqual({ inp: { id: 1, cmd: 'PASS', pass: 'MyPass123' } })
     expect(outStr(h)).toContain('MyPass123')
+    expect(errStr(h)).toContain('visible to other users')
+    expect(errStr(h)).toContain('dcxv set 1 password - --yes')
+  })
+  test('password - reads stdin, no warning; empty stdin -> exit 1, nothing sent', async () => {
+    const h = harness({ data: { productSet: { id: 1 } } })
+    h.deps.readStdin = async () => ' Fr0m Stdin \r\n'
+    expect(await exec(h, 'set', '1', 'password', '-', '--yes')).toBe(0)
+    expect(callOf(h, 'productSet').vars).toEqual({ inp: { id: 1, cmd: 'PASS', pass: ' Fr0m Stdin ' } })
+    expect(errStr(h)).toBe('')
+    const e = harness({ data: { productSet: { id: 1 } } })
+    e.deps.readStdin = async () => ''
+    expect(await exec(e, 'set', '1', 'password', '-', '--yes')).toBe(1)
+    expect(errStr(e)).toContain('No password on stdin')
+    expect(called(e, 'productSet')).toBe(false)
+  })
+  test('password - without --yes is refused before stdin is read', async () => {
+    const h = harness({ data: { productSet: { id: 1 } } })
+    let read = false
+    h.deps.readStdin = async () => { read = true; return 'x' }
+    expect(await exec(h, 'set', '1', 'password', '-')).toBe(1)
+    expect(read).toBe(false)
+    expect(called(h, 'productSet')).toBe(false)
   })
   test('password generated when omitted', async () => {
     const h = harness({ data: { productSet: { id: 1 } } })
     await exec(h, 'set', '1', 'password', '--yes')
     const sent = callOf(h, 'productSet').vars.inp.pass
+    expect(errStr(h)).toBe('')
     expect(typeof sent).toBe('string')
     expect(sent.length).toBe(16)
     expect(sent).toMatch(/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])/)
