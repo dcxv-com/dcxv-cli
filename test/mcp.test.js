@@ -241,6 +241,12 @@ describe('dcxv mcp — tool definitions (Glama TDQS)', () => {
     }
   })
 
+  // directory policy (Claude Connectors): a description states facts, it never tells the model what to do
+  test('no description instructs the model', async () => {
+    const texts = (await listTools()).flatMap((t) => [t.description, ...Object.values(t.inputSchema.properties).map((p) => p.description)])
+    for (const s of texts) expect(s).not.toMatch(/\b(ask|tell|get a yes|the user|you|use|call it|do not|don't|should|please|make sure|ensure|treat|keep it|follow|check \w+ (first|with)|only after|before call(ing)?)\b/i)
+  })
+
   test('every tool has a title and all four hints as booleans', async () => {
     for (const t of await listTools()) {
       expect(t.annotations.title.trim().length).toBeGreaterThan(5)
