@@ -1037,9 +1037,9 @@ async function handleOrderDetail(client, id, flags, io) {
     io.out(formatKeyVals(connect ? [...accessLines(p), connect] : accessLines(p)))
     if (p.ipmi) {
       io.out('')
-      io.out(color.bold('IPMI over VPN'))
+      // the BMC is reached over WireGuard (a device from the portal's VPN page); the old PPTP fields are always null
+      io.out(color.bold('IPMI over VPN (WireGuard: https://dcxv.com/my/vpn)'))
       io.out(formatKeyVals([
-        ['VPN Server (PPTP)', p.ipmi[0]], ['VPN Login', p.ipmi[1]], ['VPN Password', p.ipmi[2]],
         ['IPMI Web', p.ipmi[3] ? `http://${p.ipmi[3]}` : null], ['IPMI Login', p.ipmi[4]], ['IPMI Password', p.ipmi[5]],
       ]))
     }
