@@ -283,7 +283,7 @@ const READ_TOOLS = [
   },
   {
     name: 'list_dns_zones',
-    description: 'DNS zones of the logged-in account (DCXV DNS hosting, free with an active paid server). Returns {zones, nses, limits}: each zone has domain, status (active = served, pending = waiting for its TXT proof, suspended, lapsed = no paid server for 14 days), nses (its name servers), recs (record count), verify (pending: the TXT record {name, type, value} that proves the domain), review (proven, held for a staff check) and ns_ok (active: the domain is delegated to nses; null = the lookup failed). ' +
+    description: 'DNS zones of the logged-in account (DCXV DNS hosting: a zone is free while an A / AAAA of it points to a paid server of the account, else 3 EUR a month from the balance). Returns {zones, nses, limits, price}: each zone has domain, status (active = served, pending = waiting for its TXT proof, suspended, lapsed = not served: unpaid, served again once the balance covers it), free (points to such a server), paid_until (paid or free until; the next charge then), nses (its name servers), recs (record count), verify (pending: the TXT record {name, type, value} that proves the domain), review (proven, held for a staff check) and ns_ok (active: the domain is delegated to nses; null = the lookup failed). ' +
       'Records of one zone come from get_dns_zone. Needs `dcxv login`; read-only.',
     inputSchema: NO_ARGS,
     annotations: { title: 'List your DNS zones', ...READ_ONLY },
@@ -355,7 +355,7 @@ const WRITE_TOOLS = [
   },
   {
     name: 'add_dns_zone',
-    description: 'Add a domain to the DNS hosting of the logged-in account (free with an active paid server; up to 10 zones and 5 new ones a day). The zone starts pending and is not served yet: the answer {zone} carries zone.verify, the TXT record to publish at the DNS provider that serves the domain now (the domain keeps its current name servers until the zone is active); verify_dns_zone then checks it. No charge. ' +
+    description: 'Add a domain to the DNS hosting of the logged-in account (up to 10 zones and 5 new ones a day; free while an A / AAAA of the zone points to a paid server of the account, else 3 EUR a month from the balance, first charged a day after it is verified; a domain hosted here before gets no new free day). The zone starts pending and is not served yet: the answer {zone} carries zone.verify, the TXT record to publish at the DNS provider that serves the domain now (the domain keeps its current name servers until the zone is active); verify_dns_zone then checks it. No charge. ' +
       'Works only when the server runs as `dcxv mcp --allow-write`, otherwise the call is refused and nothing is sent; needs `dcxv login`.',
     inputSchema: { type: 'object', properties: { domain: DOMAIN }, required: ['domain'], additionalProperties: false },
     annotations: { title: 'Add a DNS zone', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -363,7 +363,7 @@ const WRITE_TOOLS = [
   },
   {
     name: 'verify_dns_zone',
-    description: 'Check the TXT proof of a pending zone through public resolvers. Found: the zone becomes active and is served on its nses at once; the domain resolves through it once its name servers at the registrar are those nses (ns_ok in list_dns_zones), or it waits for a staff check ({zone} with review: true) when its name looks like a bank or login page. Not found: a tool error naming the TXT record expected (DNS changes can take a few minutes). An already active zone answers {zone} unchanged. No charge. ' +
+    description: 'Check the TXT proof of a pending zone through public resolvers. Found: the zone becomes active and is served on its nses at once; the domain resolves through it once its name servers at the registrar are those nses (ns_ok in list_dns_zones), or it waits for a staff check ({zone} with review: true) when its name looks like a bank or login page. Not found: a tool error naming the TXT record expected (DNS changes can take a few minutes). An already active zone answers {zone} unchanged. Charges nothing now; an active zone that points to no paid server of the account is charged 3 EUR a month from the balance, the first time a day after this proof. ' +
       'Works only when the server runs as `dcxv mcp --allow-write`, otherwise the call is refused and nothing is sent; needs `dcxv login`.',
     inputSchema: { type: 'object', properties: { domain: DOMAIN }, required: ['domain'], additionalProperties: false },
     annotations: { title: 'Verify a DNS zone', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

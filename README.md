@@ -205,7 +205,7 @@ dcxv tx [<id>]                       Transactions, or one in detail  (alias: txn
 dcxv tx <id> invoice [outfile]       PDF invoice (prints the URL, saves it if given a file)
 dcxv pay [<method> <amount>]         Show methods, or create a payment
 dcxv sub [ls|add|login|exit]         Manage / switch into sub-accounts
-dcxv dns [ls] | show <domain>        DNS zones (free with a paid server) / a zone's records
+dcxv dns [ls] | show <domain>        DNS zones (free with your server, else 3 EUR/mo) / records
 dcxv dns add | verify <domain>       Add a zone (prints its TXT proof) / check it: active = served
 dcxv dns rm <domain>                 Remove a zone and its records      (--yes)
 dcxv dns rec-add <domain> <name> <type> <data> [--ttl s]   Add a record

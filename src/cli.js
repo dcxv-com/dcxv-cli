@@ -93,7 +93,7 @@ Usage:
   dcxv sub [ls]                                List sub-accounts
   dcxv sub add <email> <fname> [--pin <PIN>]   Create a sub-account (mails a PIN to it first)
   dcxv sub login <id> | exit                   Switch into / out of a sub-account
-  dcxv dns [ls] | show <domain>                Your DNS zones (free with a paid server) /
+  dcxv dns [ls] | show <domain>                Your DNS zones (free with your server, else 3 EUR/mo) /
                                                 one zone's records
   dcxv dns add | verify <domain>               Add a zone (prints the TXT record that proves
                                                 it) / check it: active = served
