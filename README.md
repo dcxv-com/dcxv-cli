@@ -344,8 +344,8 @@ sent." and makes no request. Each tool carries MCP annotations (`readOnlyHint`,
 |---|---|---|
 | Public | (none) | `search_products`, `get_product`, `list_locations` — no login required |
 | Read-only | (none, once logged in) | `whoami`, `get_account`, `balance`, `list_orders`, `get_order`, `list_os`, `list_clusters`, `list_transactions`, `list_dns_zones`, `get_dns_zone` |
-| Write | `--allow-write` | `set_power`, `rename_order`, `lock_order`, `unlock_order`, `add_dns_zone`, `verify_dns_zone`, `set_dns_record`, `remove_dns_record` — never charge the account (`lock_order` powers the server off, `unlock_order` back on) |
-| Billing | `--allow-write --allow-billing` + `DCXV_MCP_ALLOW_BILLING=1` | `create_order` (price-check only unless `confirm: true`), `renew_order` |
+| Write | `--allow-write` | `set_power`, `rename_order`, `lock_order`, `unlock_order`, `add_dns_zone`, `set_dns_record`, `remove_dns_record` — never charge the account (`lock_order` powers the server off, `unlock_order` back on) |
+| Billing | `--allow-write --allow-billing` + `DCXV_MCP_ALLOW_BILLING=1` | `create_order` (price-check only unless `confirm: true`), `renew_order`, `verify_dns_zone` (a verified zone may be billed; api-my asks an API key for write + billing too) |
 
 `rm`, `dns rm`, `pay`, `account set`/`export`, `sub login` and `watch` are **never** defined as MCP
 tools, at any flag combination — the same destructive/irreversible/streaming set this CLI

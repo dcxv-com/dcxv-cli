@@ -113,11 +113,14 @@ describe('dcxv mcp — protocol basics', () => {
 const ALL_NAMES = [
   'search_products', 'get_product', 'list_locations',
   'whoami', 'get_account', 'balance', 'list_orders', 'get_order', 'list_os', 'list_clusters', 'list_transactions', 'list_dns_zones', 'get_dns_zone',
-  'set_power', 'rename_order', 'lock_order', 'unlock_order', 'add_dns_zone', 'verify_dns_zone', 'set_dns_record', 'remove_dns_record',
-  'create_order', 'renew_order',
+  'set_power', 'rename_order', 'lock_order', 'unlock_order', 'add_dns_zone', 'set_dns_record', 'remove_dns_record',
+  'verify_dns_zone', 'create_order', 'renew_order',
 ]
-const WRITE_NAMES = ['set_power', 'rename_order', 'lock_order', 'unlock_order', 'add_dns_zone', 'verify_dns_zone', 'set_dns_record', 'remove_dns_record']
-const BILLING_NAMES = ['create_order', 'renew_order']
+const WRITE_NAMES = ['set_power', 'rename_order', 'lock_order', 'unlock_order', 'add_dns_zone', 'set_dns_record', 'remove_dns_record']
+// verify_dns_zone starts the zone's billing (api-my asks an API key for write + billing too, SR4 j)
+const BILLING_NAMES = ['verify_dns_zone', 'create_order', 'renew_order']
+// the ones that debit the balance at once
+const DEBIT_NAMES = ['create_order', 'renew_order']
 const VALID_ARGS = {
   set_power: { id: '1', action: 'reboot' }, rename_order: { id: '1', hostname: 'web-1' },
   lock_order: { id: '1' }, unlock_order: { id: '1' }, renew_order: { id: '1' },
@@ -192,7 +195,7 @@ describe('dcxv mcp — tool tiers', () => {
   })
 
   test('--allow-write enables the write tier only: write tools reach their mutation, billing stays refused', async () => {
-    const OP = { add_dns_zone: 'dnsZoneAdd', verify_dns_zone: 'dnsZoneVerify', set_dns_record: 'dnsRecMod', remove_dns_record: 'dnsRecMod' }
+    const OP = { add_dns_zone: 'dnsZoneAdd', set_dns_record: 'dnsRecMod', remove_dns_record: 'dnsRecMod' }
     for (const name of WRITE_NAMES) {
       const { deps, calls } = harness({ data: { productSet: { id: 1, err: null }, dnsZoneAdd: { zone: {} }, dnsZoneVerify: { zone: { status: 'active' } }, dnsRecMod: { ok: true } } })
       const [res] = await callMcp(deps, { allowWrite: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: VALID_ARGS[name] } }])
@@ -200,6 +203,15 @@ describe('dcxv mcp — tool tiers', () => {
       expect(calls.map((c) => c.name)).toEqual([OP[name] || 'productSet'])
     }
     for (const name of BILLING_NAMES) await expectRefused(name, { allowWrite: true })
+  })
+
+  test('verify_dns_zone reaches dnsZoneVerify only with every billing opt-in', async () => {
+    process.env.DCXV_MCP_ALLOW_BILLING = '1'
+    expect(await expectRefused('verify_dns_zone', { allowWrite: true })).toContain('it charges the account')
+    const { deps, calls } = harness({ data: { dnsZoneVerify: { zone: { domain: 'example.com', status: 'active' } } } })
+    const [res] = await callMcp(deps, { allowWrite: true, allowBilling: true }, [{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'verify_dns_zone', arguments: { domain: 'example.com' } } }])
+    expect(res.result.isError).toBeUndefined()
+    expect(calls.map((c) => [c.name, c.vars])).toEqual([['dnsZoneVerify', { domain: 'example.com' }]])
   })
 
   test('with the opt-ins a write tool still needs login, and says so without a request', async () => {
@@ -265,7 +277,8 @@ describe('dcxv mcp — tool definitions (Glama TDQS)', () => {
     expect(byName.set_power.destructiveHint).toBe(true)
     expect(byName.lock_order.destructiveHint).toBe(true)
     expect(byName.set_power.idempotentHint).toBe(false)
-    for (const n of BILLING_NAMES) expect(byName[n].idempotentHint).toBe(false)
+    for (const n of DEBIT_NAMES) expect(byName[n].idempotentHint).toBe(false)
+    expect(byName.verify_dns_zone.idempotentHint).toBe(true)
   })
 
   test('descriptions state auth, the opt-in and the charge where they apply', async () => {
@@ -277,7 +290,8 @@ describe('dcxv mcp — tool definitions (Glama TDQS)', () => {
       expect(byName[n]).toContain('DCXV_MCP_ALLOW_BILLING=1')
       expect(byName[n]).toMatch(/charge/)
     }
-    for (const n of BILLING_NAMES) expect(byName[n]).toMatch(/overdraft/)
+    for (const n of DEBIT_NAMES) expect(byName[n]).toMatch(/overdraft/)
+    expect(byName.verify_dns_zone).toMatch(/may be billed/)
     expect(byName.create_order).toMatch(/unpaid \(next_pay null\)/)
     expect(byName.renew_order).toMatch(/min_months/)
     expect(byName.renew_order).toMatch(/suspended by DCXV returns an error/)

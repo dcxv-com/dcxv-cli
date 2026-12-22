@@ -122,10 +122,11 @@ Usage:
                                                 MCP-aware agent, reusing this session's
                                                 login. Lists every tool, runs only reads by
                                                 default; --allow-write enables actions that
-                                                charge nothing (power/rename/lock, DNS zones
-                                                and records); --allow-billing (+ env var
-                                                DCXV_MCP_ALLOW_BILLING=1) enables actions
-                                                that charge the account. rm/dns rm/pay/
+                                                charge nothing (power/rename/lock, adding a
+                                                DNS zone, records); --allow-billing (+ env
+                                                var DCXV_MCP_ALLOW_BILLING=1) enables actions
+                                                that charge the account, also verifying a
+                                                DNS zone (it may be billed). rm/dns rm/pay/
                                                 account set or export/sub login/watch are
                                                 never exposed.
 

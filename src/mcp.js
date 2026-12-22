@@ -362,14 +362,6 @@ const WRITE_TOOLS = [
     run: async (args, ctx) => textResult(await runJson(ctx, ['dns', 'add'], [args.domain])),
   },
   {
-    name: 'verify_dns_zone',
-    description: 'Check the TXT proof of a pending zone through public resolvers. Found: the zone becomes active and is served on its nses at once; the domain resolves through it once its name servers at the registrar are those nses (ns_ok in list_dns_zones), or it waits for a staff check ({zone} with review: true) when its name looks like a bank or login page. Not found: a tool error naming the TXT record expected (DNS changes can take a few minutes). An already active zone answers {zone} unchanged. No charge. ' +
-      'Works only when the server runs as `dcxv mcp --allow-write`, otherwise the call is refused and nothing is sent; needs `dcxv login`.',
-    inputSchema: { type: 'object', properties: { domain: DOMAIN }, required: ['domain'], additionalProperties: false },
-    annotations: { title: 'Verify a DNS zone', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    run: async (args, ctx) => textResult(await runJson(ctx, ['dns', 'verify'], [args.domain])),
-  },
-  {
     name: 'set_dns_record',
     description: 'Add a record to a DNS zone of the logged-in account (domain, no id), or replace an existing record (id from get_dns_zone; name, type and rdata are all written, ttl kept when omitted). Types A, AAAA, CNAME, MX, TXT, SRV, CAA; A / AAAA point to public addresses only; up to 200 records per account. An active zone serves the change within seconds. Returns {ok: true}; a refusal is a tool error with the reason. No charge. ' +
       'Works only when the server runs as `dcxv mcp --allow-write`, otherwise the call is refused and nothing is sent; needs `dcxv login`.',
@@ -405,11 +397,21 @@ const WRITE_TOOLS = [
 ]
 
 // --- --allow-billing (+ DCXV_MCP_ALLOW_BILLING=1): anything that debits the account
-// immediately, with no undo. Double-gated on purpose: a prompt-injection payload can
+// immediately, with no undo, or starts a charge (a verified DNS zone is billed monthly
+// unless it points to a paid server; api-my asks write + billing for it too).
+// Double-gated on purpose: a prompt-injection payload can
 // reach this surface through free-text fields the read-only tools above return
 // verbatim (hostname, client_notes, notice_to_client), so a single flag is not enough. -
 
 const BILLING_TOOLS = [
+  {
+    name: 'verify_dns_zone',
+    description: 'Check the TXT proof of a pending zone through public resolvers. Found: the zone becomes active and is served on its nses at once; the domain resolves through it once its name servers at the registrar are those nses (ns_ok in list_dns_zones), or it waits for a staff check ({zone} with review: true) when its name looks like a bank or login page. Not found: a tool error naming the TXT record expected (DNS changes can take a few minutes). An already active zone answers {zone} unchanged. No charge. ' +
+      'Works only when the server runs as `dcxv mcp --allow-write --allow-billing` with DCXV_MCP_ALLOW_BILLING=1 (a verified zone may be billed), otherwise the call is refused and nothing is sent; needs `dcxv login`.',
+    inputSchema: { type: 'object', properties: { domain: DOMAIN }, required: ['domain'], additionalProperties: false },
+    annotations: { title: 'Verify a DNS zone', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (args, ctx) => textResult(await runJson(ctx, ['dns', 'verify'], [args.domain])),
+  },
   {
     name: 'create_order',
     description: 'Order a new cloud server, or check its price. Without confirm: true it only returns the authoritative price ({price, ok, reason, promo}): no order, no charge. ' +
