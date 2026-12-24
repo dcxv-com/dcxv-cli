@@ -44,6 +44,7 @@ _info() { echo "INFO $*" >&2; }
 _debug2() { :; }
 _contains() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 _egrep_o() { grep -oE "$1"; }
+_lower_case() { tr '[:upper:]' '[:lower:]'; }
 _readaccountconf_mutable() { [ -f "$CONF" ] && sed -n "s/^SAVED_$1='\\(.*\\)'$/\\1/p" "$CONF"; }
 _saveaccountconf_mutable() { echo "SAVED_$1='$2'" > "$CONF"; }
 _post() { curl -sS -X "$4" -H "Content-Type: $5" -H "$_H1" --data "$1" "$2"; }
@@ -124,10 +125,31 @@ describe('acme.sh plugin (dns_dcxv.sh)', () => {
     answer = () => ({ data: { r: { ok: true } } })
     r = await acme('dns_dcxv_add', '_acme-challenge.example.com', V)
     expect([r.code, r.err.includes('DCXV_API_KEY is not set'), reqs.length]).toEqual([1, true, 0])
-    for (const [a, b] of [['x.com","v":"evil', V], ['_acme-challenge.example.com', `${V} x`], ['', '']]) {
+    // --domain-alias without the label: the API would write _acme-challenge.<alias>, so refused up front
+    r = await acme('dns_dcxv_add', 'acme.alias.example.net', V, { DCXV_API_KEY: KEY })
+    expect([r.code, r.err.includes('--challenge-alias'), reqs.length]).toEqual([1, true, 0])
+    expect((await acme('dns_dcxv_add', '_ACME-Challenge.Example.com', V, { DCXV_API_KEY: KEY })).code).toBe(0)
+    for (const bad of [() => new Response('<html>bad gateway</html>', { status: 502 }), () => new Response(''), () => ({ data: { r: null } })]) {
+      answer = bad
+      expect((await acme('dns_dcxv_add', '_acme-challenge.example.com', V, { DCXV_API_KEY: KEY })).code).toBe(1)
+    }
+    answer = () => ({ data: { r: { ok: true } } })
+    r = await acme('dns_dcxv_add', '_acme-challenge.example.com', V, { DCXV_API_KEY: KEY, DCXV_API_URL: 'http://127.0.0.1:1/api/graphql' })
+    expect(r.code).toBe(1)
+    for (const [a, b] of [['x.com","v":"evil', V], ['_acme-challenge.example.com', `${V} x`], ['_acme-challenge.example.com', `${V}.*`], ['acme.alias.example.net', V], ['example.com', V], ['', '']]) {
       r = await acme('dns_dcxv_add', a, b, { DCXV_API_KEY: KEY })
       expect([a, r.code, reqs.length]).toEqual([a, 1, 0])
     }
+  })
+  test('wildcard: two values for one name, each its own call; rm takes away only the value it is given', async () => {
+    answer = () => ({ data: { r: { ok: true } } })
+    const V2 = 'Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5'
+    const calls = []
+    for (const [fn, v] of [['dns_dcxv_add', V], ['dns_dcxv_add', V2], ['dns_dcxv_rm', V], ['dns_dcxv_rm', V2]]) {
+      expect((await acme(fn, '_acme-challenge.example.com', v, { DCXV_API_KEY: KEY })).code).toBe(0)
+      calls.push(...reqs.map(sent))
+    }
+    expect(calls.map(c => [c.query, c.variables.v])).toEqual([[MUT('dnsAcmeSet'), V], [MUT('dnsAcmeSet'), V2], [MUT('dnsAcmeClear'), V], [MUT('dnsAcmeClear'), V2]])
   })
   const real = process.env.ACME_SH
   test.skipIf(!real || !existsSync(real))('with the real acme.sh helpers (ACME_SH)', async () => {

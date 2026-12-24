@@ -1,18 +1,18 @@
 #!/usr/bin/env sh
 # shellcheck disable=SC2034
-dns_dcxv_info='DCXV DNS hosting
-Site: dcxv.com/dns-hosting
-Docs: dcxv.com/dns-hosting
+dns_dcxv_info='DCXV.com
+Site: dcxv.com
+Docs: github.com/acmesh-official/acme.sh/wiki/dnsapi2#dns_dcxv
 Options:
- DCXV_API_KEY API key (https://dcxv.com/my/api; the scope "Let'"'"'s Encrypt DNS-01 only" is enough)
+ DCXV_API_KEY API key from dcxv.com/my/api (the dns-acme scope is enough)
+Author: DCXV <tech@dcxv.com>
 '
 
-# acme.sh DNS API plugin for zones hosted by DCXV (Let's Encrypt DNS-01, wildcard certificates too).
-# Install: copy to ~/.acme.sh/dnsapi/dns_dcxv.sh, then
+# DNS-01 for zones hosted by DCXV, wildcard certificates too:
 #   export DCXV_API_KEY='...'
 #   acme.sh --issue --dns dns_dcxv -d example.com -d '*.example.com'
-# The key is saved in the account config for renewals. Every rule (own active zone, the value) is checked by
-# the API (api-my dnsAcmeSet / dnsAcmeClear).
+# The API (dnsAcmeSet / dnsAcmeClear) finds the zone among the account's own active zones,
+# appends one TXT value per call and removes only the given value.
 
 DCXV_API='https://dcxv.com/api/graphql'
 
@@ -31,12 +31,22 @@ _dcxv_call() {
     _err "DCXV_API_KEY is not set: create a key at https://dcxv.com/my/api and export DCXV_API_KEY"
     return 1
   fi
-  # the values go into the JSON body as they are: nothing but name / base64url characters
-  case "$2$3" in
-    '' | *[!A-Za-z0-9._*-]*)
-      _err "unexpected characters in $2"
-      return 1
-      ;;
+  # the API writes _acme-challenge.<name>: an alias without that label would be reported as set but never seen
+  case "$(echo "$2" | _lower_case)" in _acme-challenge.*) ;; *)
+    _err "DCXV sets only _acme-challenge.<name>: use --challenge-alias, or a --domain-alias starting with _acme-challenge."
+    return 1
+    ;;
+  esac
+  # both go into the JSON body as they are: only name / base64url characters
+  case "$2" in '' | *[!A-Za-z0-9._*-]*)
+    _err "unexpected characters in the domain: $2"
+    return 1
+    ;;
+  esac
+  case "$3" in '' | *[!A-Za-z0-9_-]*)
+    _err "unexpected characters in the TXT value"
+    return 1
+    ;;
   esac
   _saveaccountconf_mutable DCXV_API_KEY "$DCXV_API_KEY"
   export _H1="Authorization: Bearer $DCXV_API_KEY"
@@ -47,6 +57,6 @@ _dcxv_call() {
     _info "DCXV: $1 $2 done"
     return 0
   fi
-  _err "DCXV: $1 $2 failed: $(printf '%s' "$_resp" | _egrep_o '"(err|message)":"[^"]*"' | head -n 1)"
+  _err "DCXV: $1 $2 failed: $_resp"
   return 1
 }
