@@ -32,6 +32,7 @@ $ dcxv watch 2482
 - [Commands](#commands)
 - [Ordering a server](#ordering-a-server)
 - [Using DCXV with an MCP client](#using-dcxv-with-an-mcp-client)
+- [Self-hosted GitHub Actions runners](#self-hosted-github-actions-runners)
 - [Examples](#examples)
 - [Configuration](#configuration)
 - [Shell completions](#shell-completions)
@@ -363,6 +364,72 @@ npm-distributed, stdio-only server: these manifests describe this package only a
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"whoami","arguments":{}}}
 ```
+
+## Self-hosted GitHub Actions runners
+
+A DCXV cloud server works well as a dedicated GitHub Actions runner machine: you get
+dedicated vCPU (no shared cores), a fresh Ubuntu image, and a server you can order,
+reinstall and delete from the same CLI — so the runner host itself can be treated as
+ephemeral CI infrastructure.
+
+**1. Order a runner host** (dry run first to see the price):
+
+```bash
+dcxv order --cluster portugal --vcpu 4 --ram 8 --disk 80 --os ubuntu --price
+dcxv order --cluster portugal --vcpu 4 --ram 8 --disk 80 --os ubuntu --yes --watch
+```
+
+`--watch` streams provisioning and prints a ready-to-paste `ssh` command when the
+server is up. Pick a bigger `--vcpu`/`--ram` for heavy build matrices; the same works
+in Prague (`--cluster prague`).
+
+**2. Install the GitHub Actions runner** on the server:
+
+```bash
+ssh root@<server-ip>
+mkdir -p /opt/actions-runner && cd /opt/actions-runner
+# take the newest linux-x64 tarball from
+# https://github.com/actions/runner/releases
+curl -LO https://github.com/actions/runner/releases/download/v2.327.1/actions-runner-linux-x64-2.327.1.tar.gz
+tar xzf ./actions-runner-linux-x64-2.327.1.tar.gz
+./config.sh --url https://github.com/<org-or-user>/<repo> \
+  --token <registration-token> --labels dcxv --ephemeral --unattended
+```
+
+**3. Run it as a service** (the runner ships a systemd helper):
+
+```bash
+./svc.sh install && ./svc.sh start
+```
+
+With `--ephemeral` the runner takes exactly one job, then deregisters itself — the
+recommended setup for anything beyond a private playground: no state, secrets or
+workspace survive between jobs, and [public-repository
+risk](https://docs.github.com/actions/security-guides/security-hardening-for-github-actions)
+stays contained. The `svc.sh` service picks the fresh registration up and keeps
+looping.
+
+**4. Point workflows at it** with the label you chose:
+
+```yaml
+runs-on: [self-hosted, dcxv]
+```
+
+**5. Tear it down or rebuild it from the CLI** when you no longer need it:
+
+```bash
+dcxv orders                 # find the id
+dcxv set <id> reinstall 'Ubuntu 24.04' --yes   # clean host, reinstall the runner
+# or delete the server from the web panel when done
+```
+
+A reinstall between major changes costs less than debugging a polluted runner host,
+and `dcxv watch <id>` shows progress live.
+
+> Security note: a self-hosted runner executes workflow code on the machine, so treat
+> the host as untrusted for anything but its own job. Prefer ephemeral runners,
+> private repositories, or a dedicated disposable server per project — exactly what a
+> reinstall-per-cycle workflow gives you.
 
 ## Examples
 
