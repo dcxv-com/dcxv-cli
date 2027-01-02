@@ -1,4 +1,4 @@
-// `dcxv dns ...`: the account's DNS zones (free DNS hosting with a paid server; api-my
+// `dcxv dns ...`: the account's DNS zones (free while an A / AAAA points to a paid server of the account, else 3 EUR a month per zone; api-my
 // lib/dns-client.js holds every rule). An answer with `err` is always an error (exit 1),
 // also under --json: a refusal is never printed as data that looks like success.
 import { DcxvError } from './client.js'
@@ -50,7 +50,7 @@ export function nextStep(z, nses) {
   if (z.status === 'pending' && z.verify) return `add TXT ${z.verify.name} "${z.verify.value}" at your current DNS provider, then: dcxv dns verify ${z.domain}`
   if (z.status === 'active' && z.ns_ok === false) return `set the name servers at your registrar to: ${ns}`
   if (z.status === 'active') return z.ns_ok ? 'live' : 'served (delegation not checked)'
-  if (z.status === 'lapsed') return 'not served: no paid server for 14 days (order one to serve it again)'
+  if (z.status === 'lapsed') return 'not served: unpaid, 3 EUR a month (top up the balance, or point it to your server)'
   if (z.status === 'suspended') return 'suspended by DCXV: write to support'
   return ''
 }

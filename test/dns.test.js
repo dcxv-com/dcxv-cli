@@ -51,10 +51,10 @@ describe('dcxv dns: reads', () => {
     expect(JSON.parse(text(h.out))).toEqual(ZONES)
   })
   test('an {err} answer is exit 1 with the message, also under --json (never printed as data)', async () => {
-    const h = harness({ dnsZones: { err: 'DNS hosting is free with an active paid server: order a server first' } })
+    const h = harness({ dnsZones: { err: 'DNS hosting is not available for this account yet' } })
     expect(await exec(h, 'dns', '--json')).toBe(1)
     expect(h.out).toEqual([])
-    expect(text(h.err)).toContain('order a server first')
+    expect(text(h.err)).toContain('not available for this account yet')
   })
   test('a null answer is exit 1, never a success', async () => {
     const h = harness({ dnsRecMod: null })
@@ -72,7 +72,7 @@ describe('dcxv dns: reads', () => {
   })
   test('nextStep: review, lapsed, suspended, an active zone not yet checked', () => {
     expect(nextStep({ status: 'pending', review: true, domain: 'a' })).toBe('proven, waiting for a staff check')
-    expect(nextStep({ status: 'lapsed', domain: 'a' })).toContain('no paid server for 14 days')
+    expect(nextStep({ status: 'lapsed', domain: 'a' })).toContain('unpaid, 3 EUR a month')
     expect(nextStep({ status: 'suspended', domain: 'a' })).toContain('write to support')
     expect(nextStep({ status: 'active', ns_ok: null, domain: 'a' })).toBe('served (delegation not checked)')
   })
